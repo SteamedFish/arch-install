@@ -803,3 +803,35 @@ teardown() {
 @test "section 23: 不硬写 EPP=(防 acpi-cpufreq 等非 EPP 机器 cpupower set -e 失败)" {
     assert_line_no_match modules/hardware.sh '^EPP='
 }
+
+# ---- section 24: network-networkd 只对物理以太网卡 DHCP,排除 veth/虚拟接口 ----
+@test "section 24: 00-dhcp.network 的 [Match] 为 Type=ether + Kind 负向排除(非裸 Type=ether)" {
+    local block
+    block=$(sed -n '/00-dhcp\.network /,/^EOF$/p' modules/network-networkd.sh)
+    grep -qF $'Type=ether\nKind=!veth netkit macvlan macvtap tap dummy bridge bond vlan' <<<"$block"
+}
+
+@test "section 24: 00-ether.link 的 [Match] 同样排除虚拟接口(防往 cali 刷 ring buffer/WoL)" {
+    local block
+    block=$(sed -n '/00-ether\.link /,/^EOF$/p' modules/network-networkd.sh)
+    grep -qF $'Type=ether\nKind=!veth netkit macvlan macvtap tap dummy bridge bond vlan' <<<"$block"
+}
+
+@test "section 24: Kind= 的 ! 只出现在行首一次(systemd 会补到后续每个词,重复 ! 变成 !!xxx 失效)" {
+    assert_line_no_match modules/network-networkd.sh '^Kind=[^ ]+ .*!'
+}
+
+@test "section 24: Kind= 排除覆盖 veth(Calico cali*)及常见虚拟链路类型" {
+    local kline
+    kline=$(grep -m1 '^Kind=' modules/network-networkd.sh)
+    kline=${kline#Kind=}
+    local k
+    for k in '!veth' 'netkit' 'macvlan' 'macvtap' 'tap' 'dummy' 'bridge' 'bond' 'vlan'; do
+        [[ " $kline " == *" $k "* ]]
+    done
+}
+
+@test "section 24: 不硬编码接口名(无 Name= 匹配,靠 Kind/Type 通用匹配)且保留 DHCP=yes" {
+    assert_line_no_match modules/network-networkd.sh '^Name='
+    assert_file_contains_literal modules/network-networkd.sh 'DHCP=yes'
+}

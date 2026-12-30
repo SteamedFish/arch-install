@@ -96,6 +96,29 @@ systemd 无法创建 cgroup(所有 service 启动失败)。两条红线与恢复
 
 ## CHANGELOG
 
+- 2026-12-30:network-networkd 只对物理以太网卡做 DHCP 与 `.link` 调优,
+  排除 Calico `cali*` 等虚拟接口。原 `00-dhcp.network` 与 `00-ether.link`
+  均只写 `[Match] Type=ether`——但 veth 无 udev `DEVTYPE`,`Type=` 回落到
+  `ARPHRD_ETHER` 也得 `ether`(networkd v263 源码 `netif-util.c` 的
+  `net_get_type_string()` + 实测),导致 networkd 在 Calico `cali*` 上
+  Link UP、跑 DHCP 卡在 `configuring` 干扰容器网络,udev 同时往 `cali`/
+  `dummy`/`macvlan` 刷 ring buffer/WoL 报 "Operation not supported"
+  (Calico 节点实机 networkd/udev 日志实锤)。不硬编码接口名(安装时无法
+  预知 eth0/enp3s0),改为 `Type=ether` 加 `Kind=` 全负向列表:
+  `Kind=!veth netkit macvlan macvtap tap dummy bridge bond vlan`。
+  原理:`Kind=` 匹配 netlink `IFLA_INFO_KIND`,物理网卡 `link->kind` 为
+  NULL 恒过;全负向列表(`has_positive_rule=false`)对列出的虚拟 kind
+  一律排除。bridge/bond/vlan 本就有 `DEVTYPE`(对应 `Type=bridge` 等),
+  写进 `Kind` 排除仅作纵深防御。**关键语法坑(源码+真进程实测)**:
+  systemd `config_parse_match_strv()` 只在行首解析一次 `!` 并补到后面
+  每个词前——必须写 `Kind=!veth netkit ...`(`!` 仅一次),写成
+  `Kind=!veth !netkit` 会把后者解析成 `"!!netkit"` 永不命中!
+  已用私有 mount+net namespace 跑真实 `systemd-udevd`+`systemd-networkd`
+  红绿对照验证:旧规则下 veth/dummy/macvlan 全部 `configuring` 且套用
+  `00-ether.link`,新规则下全部 `unmanaged` 且回 `99-default.link`;
+  WiFi(`Type=wlan`)行为不变,多物理口配合既有 wait-online `--any`。
+  同步 README.md / README.zh-CN.md;tests/feature_specifics.bats +5
+  (section 24,含禁止重复 `!` 与禁止硬编码 `Name=` 断言;全量 472 项全过)。
 - 2026-12-30:hardware 模块 CPU 性能调度修复配置文件路径与变量名。原写
   `/etc/default/cpupower`(`governor='performance'` 小写),而 cpupower 7.x
   的 `cpupower.service` 读的是 `/etc/default/cpupower-service.conf`
