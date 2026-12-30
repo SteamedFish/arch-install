@@ -10,8 +10,13 @@ mod_install() {
     [[ ${DISTRO:-arch} == alarm ]] || pkgs+=(turbostat)
     pacman_install "${pkgs[@]}"
     # CPU 调度器:性能优先(桌面/服务器;笔记本省电需求请改 powersave)
-    chroot_write_file /etc/default/cpupower <<'EOF'
-governor='performance'
+    # cpupower 7.x 的 cpupower.service 读 /etc/default/cpupower-service.conf(大写变量
+    # EnvironmentFile);旧路径 /etc/default/cpupower 小写 governor 不被读取(实测 service
+    # 空跑退出 0,机器停留在默认 powersave/schedutil)。只写 GOVERNOR 不写 EPP:amd-pstate-epp
+    # 在 GOVERNOR=performance 下会同步把 EPP 置为 performance,而硬写 EPP 会让非 EPP 平台
+    # (Zen+ 2700X 等 acpi-cpufreq 机器)执行 cpupower set -e 失败导致 cpupower.service 非零退出。
+    chroot_write_file /etc/default/cpupower-service.conf <<'EOF'
+GOVERNOR=performance
 EOF
     chroot_enable irqbalance.service smartd.service cpupower.service fstrim.timer
 }

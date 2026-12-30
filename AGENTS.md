@@ -96,6 +96,18 @@ systemd 无法创建 cgroup(所有 service 启动失败)。两条红线与恢复
 
 ## CHANGELOG
 
+- 2026-12-30:hardware 模块 CPU 性能调度修复配置文件路径与变量名。原写
+  `/etc/default/cpupower`(`governor='performance'` 小写),而 cpupower 7.x
+  的 `cpupower.service` 读的是 `/etc/default/cpupower-service.conf`
+  (`EnvironmentFile` 大写 `GOVERNOR`/`EPP`)——结果 service 空跑退出 0、
+  enable 也正常,但机器实际停在默认调频策略(amd-pstate-epp 上为
+  `powersave`+`balance_performance`,acpi-cpufreq 上为 `schedutil`;在新装
+  R5-6600H 机器与存量 aimax395/hp845g11/2700x/aoostar 上实测均如此)。
+  改为写 `/etc/default/cpupower-service.conf` 含 `GOVERNOR=performance`,
+  刻意不写 `EPP=`:amd-pstate-epp 在 `GOVERNOR=performance` 下会自动把 EPP
+  联动设为 `performance`,而硬写 `EPP=` 会让非 EPP 平台(acpi-cpufreq/cpufreq-dt)
+  的 `cpupower set -e` 非零退出、导致 `cpupower.service` 启动失败。
+  tests/feature_specifics.bats +4(section 23;全量 467 项全过)。
 - 2026-11-01:filesystems 模块默认启用 `btrfs-scrub@-.timer`(仅 btrfs 根)。
   单元随 btrfs-progs 装进目标系统(`OnCalendar=monthly` + `RandomizedDelaySec=1w`
   + `Persistent=true`),装包与 enable 同模块,符合硬约定;非 btrfs 根走 else

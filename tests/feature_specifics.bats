@@ -785,3 +785,21 @@ teardown() {
     assert_file_contains_literal lib/disk.sh 'fstype=$(root_fstype)'
     assert_file_not_contains_literal lib/disk.sh 'fstype=$(findmnt --noheadings --output FSTYPE --target "$MNT_DIR" 2>/dev/null) || return 0'
 }
+
+# ---- section 23: hardware cpupower 配置文件路径与大写变量(cpupower 7.x)----
+@test "section 23: cpupower 写入 /etc/default/cpupower-service.conf" {
+    assert_file_contains_literal modules/hardware.sh 'chroot_write_file /etc/default/cpupower-service.conf'
+}
+
+@test "section 23: cpupower 使用大写 GOVERNOR=performance" {
+    assert_file_contains_literal modules/hardware.sh 'GOVERNOR=performance'
+}
+
+@test "section 23: 不再写旧路径 /etc/default/cpupower 或旧小写变量" {
+    assert_line_no_match modules/hardware.sh '^chroot_write_file /etc/default/cpupower$'
+    assert_line_no_match modules/hardware.sh '^governor='
+}
+
+@test "section 23: 不硬写 EPP=(防 acpi-cpufreq 等非 EPP 机器 cpupower set -e 失败)" {
+    assert_line_no_match modules/hardware.sh '^EPP='
+}
